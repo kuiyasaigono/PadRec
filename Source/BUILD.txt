@@ -1,0 +1,117 @@
+PadRec 0.11.0 / GPL-3.0-or-later. See LICENSE.
+Target: Aroma Beta 26 or later, WUPS 0.9.1 ABI. Experimental, untested on hardware.
+
+Run the commands below in the repository root or in Source/ in the release ZIP.
+Use Python 3, devkitPPC, WUT and wut-tools. Set DEVKITPRO or
+WUT_ROOT (the folder containing include, lib, share). Add the toolchain bin
+directory and the wut-tools bin directory to PATH, then run:
+    python build.py
+    python verify.py
+The build used devkitPPC GCC 16.2.0, WUT's import stubs and elf2rpl.
+build.py adds the required WUPS sections to the local WUT linker script,
+then identifies the PPC Cafe module as a plugin. No prebuilt PadLink binary,
+system SDK binary, or private SDK is used as an input to the link.
+For this build SOURCE_DATE_EPOCH is the UTC Unix timestamp for
+2026-12-23 15:45:00 (1798040700). The compiler uses it for its embedded timestamp.
+
+For the optional Windows helper, use a short source path on Windows to keep
+the nested test folders within .NET Framework path limits. After building the plugin, run
+    python setup/build.py
+This builds the WinForms version using .NET Framework, pins the payload's
+SHA-256 and runs the non-GUI, temporary-directory-only installer tests.
+Place the resulting setup/PadRecSD.exe in the root of the unpacked package
+with the same PadRec.wps under wiiu/environments/aroma/plugins/.
+The shipped GUI has no mock mode, cannot run an unattended install and
+requires explicit user selection of a volume and approval of its preview.
+
+The implementation is freestanding C. It defines just the loader records it
+uses in plugin.h and combos.h, and the mapped-memory imports in mapped.S. There is no
+newlib, libwups runtime, networking, camera, microphone or config menu.
+The quick keys use the WUPS v1 combo API for GamePad 1. VPADRead observes
+input without editing samples. Its fallback is disabled for registered or
+conflicting keys. The recording worker probes SD at title startup. It appends
+bounded event lines to /wiiu/PadRec/STATUS.TXT even without an overlay.
+The capture worker and DMA hooks never issue GX2 drawing commands. The
+scan call makes an additional synchronous surface copy while recording.
+This is not free: GPU synchronization may affect frame pacing. Titles
+without GX2CopyColorBufferToScanBuffer on DRC0 may not produce frames.
+The WUPS target is GAME_AND_MENU (16). A title allowlist selects ordinary
+games, demos, Wii U Menu and Mii Maker (JPN, USA, EUR). Do not continue
+recording when the application loses the foreground. HOME-button applets
+and vWii are outside this scope. Video is copied in its native format.
+The worker reads a pitch-aware linear surface. See pixels.h for the 13
+accepted formats, including packed 10-bit and floating-point pixels.
+Original surface descriptors never outlive the scan call. Diagnostics
+contain scalar values only and are formatted after GPU handoff.
+
+Recording brightness
+The default is full sRGB encoding for the six regional IDs of Splatoon
+and Mario Kart 8 reported as dark. This is a preset, not a measurement
+of the display pipeline. Other games start with the original conversion.
+Wii U Menu and Mii Maker retain the original conversion at all times.
+R + ZL + D-pad Down cycles sRGB, Soft and OFF in games. Soft is a 50/50
+blend of raw and sRGB values. The worker snapshots the setting once per
+fresh frame. It applies the transfer before JPEG and before any spatial
+filter, with higher precision for 10-bit and higher input formats.
+Precomputed tables avoid per-pixel power functions. To verify them run
+    python make_tone.py --check
+Run without --check to regenerate tone_lut.h. No change to scanout, cached
+JPEG data or the PCM stream. See tests/tonetest.h and tests/check.py.
+
+Picture profiles
+While idle, R + ZL + D-pad Up selects between HQ 854x480 (default) and
+Lite 512x288. A new title resets the choice. A session latches its profile
+through all splits. Native-sized input is copied without resampling. Other
+sizes use bilinear interpolation at pixel centres. JPEG is 4:2:2, so there
+is no colour averaging between adjacent rows. A partial last MCU is padded
+in scratch memory by extending the final visible column. SOF and AVI headers
+retain the actual width. HQ uses quality 85 for luma and 88 for chroma,
+retrying at 60 then 30 if the encoded frame exceeds 320 KiB. Lite uses 75.
+
+Storage and timing
+Each file is independently playable MJPEG/PCM AVI 1.0. Its own 6000-frame
+index is written and the file closed and renamed before the next opens.
+The worker reuses memory, the monotonic clock, previous JPEG and PCM queue.
+Frame time advances independently of the current AVI frame count.
+There is no per-session duration limit. SD free space must cover a 64 MiB
+reserve, one second of worst case output, index, header and 128 KiB margin.
+An unavailable measurement stops the session. A large scheduling stall
+resets the timing and audio queue, so there can be gaps in the recording.
+
+Optional Windows host test: install Clang targeting x86_64-w64-windows-gnu,
+Python 3 and Pillow. Set CLANG to the compiler executable if necessary.
+    python tests/pixels.py
+    python tests/check.py --long --hour
+    python extra_tests.py
+Simulated WUT, filesystem, timing and sample inputs, with the same JPEG,
+SD writer, PCM ring, AVI mux and control logic as the PPC build. This tests
+file formats and state transitions. Windows AVIFile
+opens each result and reads the first and last samples. Python checks every
+MJPEG frame and each index offset. The tests include a failed write, no SD
+space, unsupported frames, no-audio source, switching, 6000-frame bounds,
+and recovery of incomplete files. The Windows threaded test creates actual
+host threads with emulated platform calls. The long test feeds 1201.5 seconds
+at accelerated speed and decodes all frames. The hour test adds 3602
+seconds with a forced low SD stop. Allow 2 GB in the temp directory
+for the combined tests. Short split tests set PADREC_TEST_FRAMES=15 on
+the host only. No test emulates PPC or Aroma.
+
+Reference interfaces and prior work
+https://www.w3.org/TR/css-color-4/#color-conversion-code
+https://www.wiiubrew.org/wiki/Title_database
+https://github.com/OatmealDome/SplatoonUtilities/blob/master/OctoSFX/README.md
+https://github.com/wiiu-env/ScreenshotWUPS
+https://github.com/wiiu-env/WiiUPluginSystem
+https://github.com/wiiu-env/WiiUPluginSystem/blob/0e26d9fd/include/wups/button_combo/defines.h
+https://github.com/wiiu-env/WiiUPluginSystem/blob/0e26d9fd/libraries/libwups/button_combo.cpp
+https://github.com/wiiu-env/NotificationModule
+https://github.com/wiiu-env/MemoryMappingModule
+https://github.com/devkitPro/wut
+https://github.com/cemu-project/Cemu/blob/5ead5800/src/Cafe/HW/Latte/Renderer/OpenGL/LatteTextureGL.cpp
+https://github.com/aboood40091/GTX-Extractor/blob/master/form_conv.py
+https://github.com/wiiu-env/SwipSwapMe
+https://github.com/Sudachi-E/ScreenCapturePlugin
+Prior local PadLink 0.2, GPL-3.0, informed the GX2 and two AI2InitDMA hooks,
+the 144-frame DRC packet assumption and the binary interface checks.
+The JPEG encoder uses the standard Annex K example tables. No sample footage
+or soundtrack is included.
