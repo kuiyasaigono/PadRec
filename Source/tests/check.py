@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Run from the source tree with python tests/check.py. Requires Pillow, Clang.
+"""Run from the source tree with python tests/check.py. Requires Pillow and Windows x64 Clang or Linux cc.
+Add --ffprobe to verify stream metadata independently.
 Windows also checks playback stream metadata via the native AVI APIs.
 """
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import subprocess,struct,io,os,re,ctypes as c
+import subprocess,struct,io,os,re,ctypes as c,json
 from PIL import Image
 src=Path(__file__).resolve().parent.parent
 import sys
@@ -17,6 +18,19 @@ SENTINEL=struct.pack('<hh',0x1234,-234)
 PERIOD=b''.join(struct.pack('<hh',0x1234,i)+bytes(143*4) for i in range(7))
 def le(buf,n): return int.from_bytes(buf[n:n+4],'little')
 def avifile(path,frames,sound,dims=SIZE):
+    if '--ffprobe' in sys.argv:
+        data=json.loads(subprocess.check_output([
+            'ffprobe','-v','error','-show_entries',
+            'stream=codec_name,nb_frames,width,height,avg_frame_rate,sample_rate,channels',
+            '-of','json',str(path)],timeout=30))['streams']
+        assert len(data)==1+sound and data[0]['codec_name']=='mjpeg', (path,data)
+        assert (data[0]['width'],data[0]['height'])==dims, (path,data)
+        assert int(data[0]['nb_frames'])==frames and data[0]['avg_frame_rate']=='10/1', (path,data)
+        if sound:
+            a=data[1]
+            assert (a['codec_name'],a['sample_rate'],a['channels'])==('pcm_s16le','48000',2), (path,a)
+            assert int(a['nb_frames'])==frames*4800, (path,a)
+    if os.name!='nt': return
     lib=c.WinDLL('avifil32.dll')
     lib.AVIFileInit()
     f=c.c_void_p()
@@ -104,7 +118,7 @@ def check(path,sound,missing=False,expected=None,first=None,skipped=0,dims=SIZE,
         assert f.tell()==end and le(b,144)==peak
         if sound and not missing and first is None: assert packets>frames*30
     print(path.name,frames,'frames',frames*4800 if sound else 0,'PCM frames',size,'bytes',flush=True)
-    if os.name=='nt': avifile(path,frames,sound,dims)
+    avifile(path,frames,sound,dims)
 def rollovers(root,exe):
     """Run each injected fault in a separate directory with a frozen clock."""
     prefix='PadRec-20261223-151500-'
@@ -160,6 +174,7 @@ def rollovers(root,exe):
     print('Split during stop/SD faults, reserved names, PCM continuity, silent mode and recovery OK')
 
 def run():
+    if not __debug__: raise RuntimeError('Run with assertions enabled')
     with TemporaryDirectory() as d:
         root=Path(d)
         for p in [*src.glob('*.c'),*src.glob('*.h'),src/'tests/sim.c',src/'tests/threads.c',*(src/'tests').glob('*.h')]:
@@ -168,11 +183,12 @@ def run():
             text=re.sub(r'^_Static_assert\(sizeof\(Patch\).*','',text,flags=re.M)
             text=re.sub(r'^#define SECTION\(s\) .*','#define SECTION(s)',text,flags=re.M)
             (root/p.name).write_text(text)
-        cc=[os.environ.get('CLANG','clang')]
+        cc=[os.environ.get('CLANG','clang' if os.name=='nt' else 'cc')]
         if os.name=='nt': cc+=['--target=x86_64-w64-windows-gnu']
         exe=root/('sim.exe' if os.name=='nt' else 'sim')
         def compile_sim(*defines):
             flags=['-D'+d for d in defines]
+            if 'THREADED' in defines and sys.platform.startswith('linux'): flags+=['-pthread']
             subprocess.run(cc+['-std=gnu11','-O2','-fno-strict-aliasing',*flags,'sim.c','avi.c','jpeg.c','audio.c','-o',str(exe)],cwd=root,check=True)
         compile_sim()
         subprocess.run([str(exe)],cwd=root,check=True)
@@ -182,7 +198,7 @@ def run():
         failed,=root.glob('*.tmp')
         recovered,n=recover(failed)
         assert n>=1
-        if os.name=='nt': avifile(recovered,n,True)
+        avifile(recovered,n,True)
         for p in files[:2]:
             b=p.read_bytes()
             tmp=p.with_suffix('.tmp')
@@ -198,7 +214,7 @@ def run():
             if flag=='HOUR': compile_sim('LONGRUN','HOUR')
             else: compile_sim(flag)
             subprocess.run([str(exe)],cwd=dest,check=True,timeout=900 if flag=='HOUR' else 300 if flag=='LONGRUN' else 150)
-            assert not list(dest.glob('*.tmp'))
+            if flag!='CHAINCHECK': assert not list(dest.glob('*.tmp'))
             return sorted(dest.glob('*.avi'))
         unknown=[p for p in root.glob('*.log') if 'DRC pixel format' in p.read_text()]
         assert len(unknown)==1 and 'DRC fmt=0x3e7 854x480' in unknown[0].read_text()
@@ -226,21 +242,37 @@ def run():
             assert any(expected in l for l in lines),(expected,lines)
         assert all(len(l)<=254 for l in lines)
         print('Startup, notification failure, conflict, combo input, log and native-route AVI verified')
+        clips=variant('CHAINCHECK')
+        assert len(clips)==5,clips
+        for i,p in enumerate(clips):
+            check(p,i<2,expected=10 if i==0 else 12,dims=SIZE if i<2 else LITE,tones=[1 if i==3 else 0])
+        dest=root/'CHAINCHECK'
+        log=(dest/'STATUS.TXT').read_text()
+        assert log.count('SAVED |')==5 and log.count('resume timed out')==1,log
+        for reason in ('low SD space','SD space unknown','move PadLink out','duplicate PadRec files',
+                       'out of memory','DRC pixel format','finalize failed'):
+            assert reason in log,(reason,log)
+        partial,=dest.glob('*.tmp')
+        raw=partial.read_bytes()
+        recovered,n=recover(partial)
+        assert n==12 and partial.read_bytes()==raw
+        check(recovered,True,expected=12,tones=[0])
+        print('Five transition clips, gamma defaults, sound and quality settings, failed close and recovery OK')
         compile_sim('ROLLOVER','PADREC_TEST_FRAMES=15')
         rollovers(root,exe)
-        if os.name=='nt':
+        if os.name=='nt' or sys.platform.startswith('linux'):
             clips=variant('THREADED')
-            assert len(clips)==4
+            assert len(clips)==6, clips
             events=(clips[0].parent/'STATUS.TXT').read_text()
-            assert events.count('START | Wii U Menu')==3
-            assert events.count('START | Game')==1
-            assert events.count('SAVED |')==4
+            assert events.count('START | Wii U Menu')==4
+            assert events.count('START | Game')==2
+            assert events.count('SAVED |')==6
             for i,p in enumerate(clips):
                 b=p.read_bytes()
-                assert le(b,56)==(2 if i in (0,3) else 1)
+                assert le(b,56)==(2 if i in (0,4,5) else 1)
                 assert le(b,48)>1 and le(b,4)==len(b)-8
-                avifile(p,le(b,48),i in (0,3))
-            print('Four clips after threaded switches verified with Windows AVIFile')
+                avifile(p,le(b,48),i in (0,4,5))
+            print('Six clips after threaded switches verified')
         if '--long' in sys.argv:
             clips=variant('LONGRUN')
             assert len(clips)==3,clips
@@ -258,5 +290,6 @@ def run():
             assert 'low SD space' in lines and lines.count('START | Game')==1
             assert lines.count('SPLIT |')==6 and lines.count('SAVED |')==1
             print('3602 s to low SD stop, 36020 MJPEG decodes, 172896000 stereo samples, 72040 offsets OK')
+    if '--ffprobe' in sys.argv: print('FFprobe stream metadata OK')
 if __name__=='__main__': run()
 

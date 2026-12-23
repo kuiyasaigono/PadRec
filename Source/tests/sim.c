@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include "pixels.h"
-#ifdef THREADED
+#if defined(THREADED) && defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #define SIZE CAPTURE_SIZE
@@ -138,7 +138,14 @@ static int FSAOpenFileEx(int c,const char *s,const char *mode,int a,int b,int d,
 #define FSAGetFreeSpaceSize(c,p,v) (*(v)=problem_mode==4?1000u:1000000000u,0)
 #endif
 #define FSAFlushFile(c,f) fflush(f)
+#ifdef CHAINCHECK
+static int lose_at, instant_return, reject_final_rename;
+#undef FSAGetFreeSpaceSize
+#define FSAGetFreeSpaceSize(c,p,v) (*(v)=problem_mode==4?1000u:1000000000u,problem_mode==18?FS_ERROR_UNSUPPORTED_COMMAND:0)
+#define FSARename(c,f,t) (reject_final_rename?-1:rename(namepart(f),namepart(t)))
+#else
 #define FSARename(c,f,t) rename(namepart(f),namepart(t))
+#endif
 static int FSAWriteFile(int c,void *p,int size,int n,FILE *f,unsigned flags) {
     if(problem_mode==5 && n>1000 && tick>10200) return -1;
     return (int)fwrite(p,size,n,f);
@@ -175,6 +182,20 @@ static void OSSleepTicks(unsigned ms) {
 #endif
     tick+=ms;
     assert(tick<3620000);
+#ifdef CHAINCHECK
+    if(lose_at>0 && tick>=lose_at) {
+        lose_at=0;
+        assert(opened && LOAD(accepting));
+        lost(); lost();
+        assert(!LOAD(capture_audio) && !LOAD(accepting) && !running());
+        if(instant_return) {
+            gained(); gained();
+            VPADStatus idle={0}; input(0,&idle,1,0);
+            assert(!video_seen() && !running() && opened);
+            nextpic=tick+130;
+        }
+    }
+#endif
     if(simulated_exit && tick>=simulated_exit) { STORE(exit_flag,1u); return; }
     if(tick>=nextkey && nextkey>0) { nextkey=-1; press(VPAD_BUTTON_MINUS); }
     if(tick>=until && until>0) {
@@ -248,6 +269,8 @@ static void keytest(void) {
 #include "bootcheck.h"
 #elif defined(TONETEST)
 #include "tonetest.h"
+#elif defined(CHAINCHECK)
+#include "chaincheck.h"
 #elif defined(ROLLOVER)
 static void stop_at_split(void) { press(VPAD_BUTTON_PLUS); }
 int main(int argc,char **argv) {

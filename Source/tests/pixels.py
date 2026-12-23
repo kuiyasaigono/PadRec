@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Host checks for linear GX2 pixels. Run with Python 3.9+ and CLANG set.
+"""Host checks for linear GX2 pixels. Run with Python 3.9+ and a host C compiler.
 Builds a temporary native wrapper around the same header as the PPC plugin.
 No GX2 calls, live device, media file or game data are needed.
 """
@@ -110,7 +110,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / 'wrap.c').write_text(WRAPPER, encoding='ascii')
-        cc = [os.environ.get('CLANG', 'clang')]
+        cc = [os.environ.get('CLANG', 'clang' if os.name == 'nt' else 'cc')]
         if os.name == 'nt':
             cc += ['--target=x86_64-w64-windows-gnu']
         else:
