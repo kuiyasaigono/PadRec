@@ -35,7 +35,10 @@ static int init_combos(ComboAPI args) {
 }
 static void dispatch_key(unsigned k) {
     if(LOAD(exit_flag) || !LOAD(foreground)) return;
-    if(k==KEY_RECORD) __atomic_fetch_xor(&wanted,1u,__ATOMIC_ACQ_REL);
+    if(k==KEY_RECORD) {
+        unsigned prev=LOAD(wanted);
+        while(!claim(wanted,prev,prev==REC_OFF?REC_ON:REC_OFF)) {}
+    }
     else if(k==KEY_AUDIO) {
         __atomic_fetch_xor(&sound,1u,__ATOMIC_ACQ_REL);
         STORE(report,1u);
@@ -94,9 +97,9 @@ static const char *key_info(void) {
     if(LOAD(routes[KEY_QUALITY])==CONFLICT) return "PadRec: R+ZL+Up conflict";
     if(title_kind==GAME_TITLE && LOAD(routes[KEY_TONE])==CONFLICT) return "PadRec: R+ZL+Down conflict";
     if(LOAD(routes[0])==REGISTERED && LOAD(routes[1])==REGISTERED)
-        return "0.11 active | record=Aroma audio=Aroma";
-    if(LOAD(routes[0])==REGISTERED) return "0.11 active | record=Aroma audio=VPAD";
-    if(LOAD(routes[1])==REGISTERED) return "0.11 active | record=VPAD audio=Aroma";
-    return "0.11 active | record=VPAD audio=VPAD";
+        return "0.12 active | record=Aroma audio=Aroma";
+    if(LOAD(routes[0])==REGISTERED) return "0.12 active | record=Aroma audio=VPAD";
+    if(LOAD(routes[1])==REGISTERED) return "0.12 active | record=VPAD audio=Aroma";
+    return "0.12 active | record=VPAD audio=VPAD";
 }
 

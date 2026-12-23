@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """PadRec standalone codec and buffer regression tests. Python 3.9+, Pillow,
-Windows x64 Clang (set CLANG to its full path). No media files or playback.
+Windows x64 Clang or Linux cc (CLANG overrides the default). No media files or playback.
 Uses a child process so the temporary DLL can be removed on Windows.
 """
 from pathlib import Path
@@ -313,8 +313,9 @@ def main():
         avi(dll)
         return
     with tempfile.TemporaryDirectory() as tmp:
-        module = Path(tmp) / 'padrec_host.dll'
-        subprocess.run([os.environ.get('CLANG','clang'), '--target=x86_64-w64-windows-gnu',
+        module = Path(tmp) / ('padrec_host.dll' if os.name == 'nt' else 'padrec_host.so')
+        target = ['--target=x86_64-w64-windows-gnu'] if os.name == 'nt' else ['-fPIC']
+        subprocess.run([os.environ.get('CLANG','clang' if os.name == 'nt' else 'cc'), *target,
                         '-shared', '-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror',
                         *[str(ROOT/f) for f in ('audio.c','avi.c','jpeg.c')],
                         '-o', str(module)], cwd=tmp, check=True)

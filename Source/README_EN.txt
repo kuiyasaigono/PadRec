@@ -1,8 +1,9 @@
-PadRec 0.11.0 for Wii U / Aroma
+PadRec 0.12.0 for Wii U / Aroma
 
 Record the screen and optional audio of GamePad 1 directly to your SD card.
-You can record without a PC or Wi-Fi. This build is experimental and has
-not been verified on Wii U hardware. Save your game before testing.
+You can record without a PC or Wi-Fi. This experimental version has been
+tested on Wii U hardware. Results may vary by game and setup.
+Use at your own risk. Save your game before testing.
 
 Why I made PadRec
 Some GamePad recording tools I found only ran on Linux. Others took a lot
@@ -11,7 +12,7 @@ card whenever I felt like saving a clip.
 
 Use a FAT32 SD card with a standard Aroma Beta-26 or later setup.
 Power off the Wii U before removing the card. Back it up on your PC,
-then extract PadRec-v0.11.0-Aroma.zip. Choose one installation method.
+then extract PadRec-v0.12.0-Aroma.zip. Choose one installation method.
 
 Manual installation
 1. Open SD:/wiiu/environments/aroma/plugins/ on the card.
@@ -33,7 +34,7 @@ and restore just one known working version from your backup.
 
 First recording
 
-On the Wii U Menu icon screen, wait about 10 seconds for "PadRec 0.11 ready".
+On the Wii U Menu icon screen, wait about 10 seconds for "PadRec 0.12 ready".
 Hold R and ZL together, then tap one button below. Release it between taps.
 The game or menu can also respond to these buttons.
 
@@ -56,14 +57,25 @@ Each press of the gamma shortcut cycles sRGB -> Soft -> OFF -> sRGB.
 It affects only newly recorded frames. The TV and GamePad stay unchanged.
 Splatoon and Mario Kart 8 (Japan, North America and Europe) start in sRGB.
 Other games start with gamma OFF. Wii U Menu and Mii Maker always use OFF.
-Launching a title resets gamma, selects HQ and turns audio on.
+A fresh launch without a recording selects HQ and turns audio on.
 
 Recording limits and space
 
 Try Wii U games and demos, Mii Maker or the Wii U Menu icon screen.
 The HOME overlay, browser, System Settings and vWii are unsupported.
 When the app leaves the foreground, PadRec stops and tries to save.
-Start again manually after switching apps.
+When the next supported title is ready, PadRec tries to resume into a new
+AVI with the same audio and picture settings. Each title starts with its
+own brightness preset. Transitions are missing from the video. Start on
+the menu and look for REC again after opening a game and after returning.
+Stop before viewing private information. R + ZL + Plus also cancels a
+pending restart. The request lives only in the loaded plugin. Unloading
+it, power-off, detecting an unsupported title or a recording conflict,
+recording errors and low space all cancel automatic resume. After about
+30 seconds of waiting in the foreground without a new GamePad scan,
+PadRec cancels the request and reports "resume timed out". You may start
+again by hand. In STATUS.TXT the line "RESUME | GamePad detected" means
+the signal returned. Look for REC or a saved AVI to verify capture.
 
 PadRec targets 10 fps with Motion JPEG (4:2:2) in AVI. Audio is 48 kHz,
 16-bit stereo PCM from the GamePad output. TV-only sounds and microphone

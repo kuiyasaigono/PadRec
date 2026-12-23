@@ -17,7 +17,7 @@
 #include <stddef.h>
 
 SECTION(".wups.meta") static char metadata[] =
-    "name=PadRec\0wups=0.9.1\0version=0.11.0\0author=PadRec\0license=GPL\0"
+    "name=PadRec\0wups=0.9.1\0version=0.12.0\0author=PadRec\0license=GPL\0"
     "description=GamePad MJPEG and optional stereo audio to SD\0"
     "buildtimestamp=" __DATE__ " " __TIME__;
 void __wups_start(void) {}
@@ -39,6 +39,9 @@ static IsReady overlay;
 static OSDynLoad_Module mod;
 static unsigned exit_flag=1,foreground,wanted,sound=1,report,held,capture_audio;
 static unsigned seen_pad,lite,tone_level;
+/* Only recording intent and audio/quality preferences cross title boundaries.
+   No SD flags, file handles or image pointers are used to resume. */
+enum { REC_OFF=0, REC_ON=1, REC_PENDING=2 };
 enum { SKIP_TITLE, GAME_TITLE, WII_MENU, MII_MAKER };
 static int created,title_kind;
 #include "combos.h"
@@ -143,9 +146,38 @@ static void dma2(short *p,unsigned n) {
     tap(p,n,2);
     original_dma2(p,n);
 }
-static int running(void) { return !LOAD(exit_flag) && LOAD(foreground) && LOAD(wanted); }
+static int running(void) { return !LOAD(exit_flag) && LOAD(foreground) && LOAD(wanted)==REC_ON; }
 static int same(unsigned mode) { return running() && mode==LOAD(sound); }
 static void nap(unsigned ms) { OSSleepTicks(OSMillisecondsToTicks(ms)); }
+/* Only the worker may re-arm, outside record(). Wait for a fresh scan
+   before applying the normal 4 s capture deadline. Manual stop wins. */
+static int worker_ready(void) {
+    unsigned waits=960;
+    while(LOAD(wanted)==REC_PENDING && !LOAD(exit_flag) && LOAD(foreground)) {
+        unsigned expect=REC_PENDING;
+        if(video_seen()) {
+            if(claim(wanted,expect,REC_ON)) {
+                /* lost() could have observed PENDING just before this CAS.
+                   Keep the handoff alive if we lost the title during it. */
+                if(!running()) {
+                    expect=REC_ON;
+                    claim(wanted,expect,REC_PENDING);
+                } else sd_probe("RESUME | GamePad detected");
+            }
+            break;
+        }
+        if(!waits) {
+            if(claim(wanted,expect,REC_OFF)) {
+                notice("PadRec: resume timed out");
+                sd_probe("PadRec: resume timed out");
+            }
+            break;
+        }
+        --waits;
+        OSSleepTicks(OSTimerClockSpeed/32);
+    }
+    return running();
+}
 static void record(void) {
     unsigned mode=LOAD(sound), small=LOAD(lite), applied=LOAD(tone_level);
     unsigned char *rgb=0,*packet=0,*index=0;
@@ -314,7 +346,7 @@ static int run(int argc,void *arg) {
             if(issue) OSReport("[PadRec] %s\n",issue);
             probed=1;
         }
-        if(running()) { announced=1; record(); }
+        if(worker_ready()) { announced=1; record(); }
         else {
             unsigned pending=SWAP(report,0u);
             if(pending) {
@@ -329,7 +361,7 @@ static int run(int argc,void *arg) {
                 if(!notify) find_notify();
                 int ready=overlay && overlay(&visible)==0 && visible;
                 if((ready && (video_seen() || LOAD(seen_pad))) || now-boot>=8*tps) {
-                    const char *msg=combo_conflict()?key_info():(issue?issue:"PadRec 0.11 ready: R + ZL + Plus");
+                    const char *msg=combo_conflict()?key_info():(issue?issue:"PadRec 0.12 ready: R + ZL + Plus");
                     announced=notice(msg);
                     ++tries;
                     if(announced || tries==3)
@@ -346,10 +378,18 @@ static int run(int argc,void *arg) {
     return 0;
 }
 static void lost(void) {
-    STORE(foreground,0u); STORE(wanted,0u); STORE(capture_audio,0u);
+    STORE(foreground,0u);
+    unsigned expect=REC_ON;
+    claim(wanted,expect,REC_PENDING);
+    STORE(capture_audio,0u);
     STORE(held,1u); video_cancel();
 }
-static void gained(void) { if(!LOAD(exit_flag)) STORE(foreground,1u); }
+static void gained(void) {
+    if(!LOAD(exit_flag)) {
+        if(!LOAD(foreground)) video_reset_seen();
+        STORE(foreground,1u);
+    }
+}
 static void quit(void) {
     STORE(exit_flag,1u); lost();
     if(created) {
@@ -360,23 +400,30 @@ static void quit(void) {
     notify=0; overlay=0;
     if(mod) { OSDynLoad_Release(mod); mod=0; }
 }
+static void stop_all(void) { quit(); STORE(wanted,REC_OFF); }
 static void start(void) {
     if(created) return;
     uint64_t id=OSGetTitleID();
     title_kind=classify_title(id);
-    if(title_kind==SKIP_TITLE) return;
+    if(title_kind==SKIP_TITLE) { STORE(wanted,REC_OFF); return; }
     STORE(tone_level,initial_tone(id));
-    STORE(report,0u); STORE(sound,1u); STORE(lite,0u); STORE(held,0u);
-    STORE(wanted,0u); STORE(foreground,1u); STORE(exit_flag,0u);
+    STORE(report,0u);
+    if(LOAD(wanted)==REC_PENDING && LOAD(routes[KEY_RECORD])!=CONFLICT) {
+        STORE(held,1u);
+    } else {
+        STORE(sound,1u); STORE(lite,0u); STORE(held,0u);
+        STORE(wanted,REC_OFF);
+    }
+    STORE(foreground,1u); STORE(exit_flag,0u);
     video_reset_seen(); STORE(seen_pad,0u);
     find_notify();
     if(!OSCreateThread(&worker,run,0,0,stack+sizeof stack,sizeof stack,18,OS_THREAD_ATTRIB_AFFINITY_ANY)) {
-        notice("PadRec: worker failed"); quit(); return;
+        notice("PadRec: worker failed"); stop_all(); return;
     }
     created=1; OSSetThreadName(&worker,"PadRec SD");
     OSResumeThread(&worker);
 }
-static void deinit(void) { quit(); remove_combos(); }
+static void deinit(void) { stop_all(); remove_combos(); }
 SECTION(".wups.hooks") static Hook hooks[]={
     {INIT_BUTTON_COMBO,(void (*)(void))init_combos},{INIT_PLUGIN,setup_combos},
     {APP_START,start},{FG_LOST,lost},{FG_GAIN,gained},{EXIT_REQUEST,quit},{APP_END,quit},{DEINIT_PLUGIN,deinit}

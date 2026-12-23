@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Recover whole PadRec 0.5 through 0.11 frames from a copied .tmp without modifying it."""
+"""Recover whole PadRec 0.5 through 0.12 frames from a copied .tmp without modifying it."""
 from pathlib import Path
 import struct,sys
 
@@ -12,7 +12,7 @@ def recover(src):
         h=bytearray(f.read(324))
         def u(i): return struct.unpack_from('<I',h,i)[0]
         if len(h)!=324 or h[:4]!=b'RIFF' or h[8:12]!=b'AVI ' or h[320:]!=b'movi' or h[112:116]!=b'MJPG' or (u(64),u(68),u(32)) not in ((432,240,100000),(512,288,100000),(854,480,100000)) or u(56) not in (1,2):
-            raise ValueError('Invalid PadRec 0.5/0.6/0.7/0.8/0.9/0.10/0.11 file header')
+            raise ValueError('Invalid PadRec 0.5/0.6/0.7/0.8/0.9/0.10/0.11/0.12 file header')
         limit=(192 if u(64)==432 else 320)*1024
         sound=u(56)==2
         n=peak=total=0

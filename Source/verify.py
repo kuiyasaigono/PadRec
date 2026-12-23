@@ -35,7 +35,7 @@ def verify(path):
                 assert word==value,(ns[i],hex(pos),typ)
                 checked+=1
     meta=s[ns.index('.wups.meta')].split(b'\0')
-    for name in (b'name=PadRec',b'wups=0.9.1',b'version=0.11.0'): assert name in meta
+    for name in (b'name=PadRec',b'wups=0.9.1',b'version=0.12.0'): assert name in meta
     def data(name): return s[ns.index(name)]
     def contains(section,a):
         base=sh[ns.index(section)][3]

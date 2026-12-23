@@ -1,18 +1,44 @@
-PadRec 0.11.0 / GPL-3.0-or-later. See LICENSE.
-Target: Aroma Beta 26 or later, WUPS 0.9.1 ABI. Experimental, untested on hardware.
+PadRec 0.12.0 / GPL-3.0-or-later. See LICENSE.
+Target: Aroma Beta 26 or later, WUPS 0.9.1 ABI. Experimental.
+Use a fresh directory for each route. Run from the folder that contains
+main.c, which is Source/ in the Aroma ZIP. Never install the delta inputs.
 
-Run the commands below in the repository root or in Source/ in the release ZIP.
+Route 1. Reproduce the shipped build on Linux
+The new routines are in resume.s. The checked linker build_delta.py
+uses the exact 0.11.0 release image as a link input and libLLVM-19.so
+with PowerPC support. Python 3.12 and zlib 1.4 were used. Use normal
+Python assertions. Compression can depend on the zlib version.
+
+    python3 build_delta.py delta/PadRec-0.11.0.wps.input
+    python3 verify.py
+    python3 tests/ppc.py
+    python3 setup/rebind.py delta/PadRecSD-0.11.0.exe.input PadRec.wps PadRecSD.exe
+    python3 setup/rebind.py --check delta/PadRecSD-0.11.0.exe.input PadRec.wps PadRecSD.exe
+
+The rebind command requires a new output path. Only the title and plugin
+length and digest constants change in the original unsigned .NET program.
+The delta folder contains both build inputs and the full corresponding
+0.11.0 source archive. The inputs are for this build only. The linker
+checks the original hash, instructions and relocations. It updates the
+section sizes, temporary area, CRCs and WUPS version. The UTC build label
+is fixed for reproducibility. The distributed output is 36,712 bytes.
+Its SHA-256 is
+f4e3405cb3b7d16d43d0a7febeca018564a1ae58453a443de5449388679c889a
+
+Route 2. Develop or rebuild from freestanding C
+main.c and combos.h contain the same lifecycle logic for native tests
+and full rebuilds. This route does not use the old plugin or resume.s.
+It produces a different binary and was not executed with devkitPPC for
+this release. Keep both implementations in sync if changing the delta.
+
 Use Python 3, devkitPPC, WUT and wut-tools. Set DEVKITPRO or
 WUT_ROOT (the folder containing include, lib, share). Add the toolchain bin
-directory and the wut-tools bin directory to PATH, then run:
+directory and the wut-tools bin directory to PATH, then run
     python build.py
     python verify.py
-The build used devkitPPC GCC 16.2.0, WUT's import stubs and elf2rpl.
-build.py adds the required WUPS sections to the local WUT linker script,
-then identifies the PPC Cafe module as a plugin. No prebuilt PadLink binary,
-system SDK binary, or private SDK is used as an input to the link.
-For this build SOURCE_DATE_EPOCH is the UTC Unix timestamp for
-2026-12-23 15:45:00 (1798040700). The compiler uses it for its embedded timestamp.
+build.py adds the required WUPS sections to the local WUT linker script
+and marks the Cafe module as a plugin. Rebuild the Windows helper to match
+your own WPS. Do not run the offset-based tests/ppc.py on a C rebuild.
 
 For the optional Windows helper, use a short source path on Windows to keep
 the nested test folders within .NET Framework path limits. After building the plugin, run
@@ -36,13 +62,26 @@ scan call makes an additional synchronous surface copy while recording.
 This is not free: GPU synchronization may affect frame pacing. Titles
 without GX2CopyColorBufferToScanBuffer on DRC0 may not produce frames.
 The WUPS target is GAME_AND_MENU (16). A title allowlist selects ordinary
-games, demos, Wii U Menu and Mii Maker (JPN, USA, EUR). Do not continue
-recording when the application loses the foreground. HOME-button applets
+games, demos, Wii U Menu and Mii Maker (JPN, USA, EUR). Capture pauses
+when the application loses the foreground. HOME-button applets
 and vWii are outside this scope. Video is copied in its native format.
 The worker reads a pitch-aware linear surface. See pixels.h for the 13
 accepted formats, including packed 10-bit and floating-point pixels.
 Original surface descriptors never outlive the scan call. Diagnostics
 contain scalar values only and are formatted after GPU handoff.
+
+Cross-title recording
+The live plugin carries only a recording request and preferences forward.
+FG_LOST atomically changes ON to PENDING. Capture and audio stop. EXIT_REQUEST
+and APP_END finish the current file, join the worker and release the SD and
+notification resources. APP_START reuses a pending request only on a supported
+title without a record shortcut conflict. On regain, old DRC activity is
+discarded. The worker waits up to 960 sleeps of 1/32 second for the next
+DRC scan and rechecks the foreground after claiming the request. It starts
+a new file through the normal setup and SD checks. Timing, audio samples
+and file handles do not cross applications. There is a gap. No resume
+marker is carried on disk. Manual stop, errors, observed excluded titles,
+timeout and plugin unload clear the request. The HOME overlay is excluded.
 
 Recording brightness
 The default is full sRGB encoding for the six regional IDs of Splatoon
@@ -60,8 +99,8 @@ JPEG data or the PCM stream. See tests/tonetest.h and tests/check.py.
 
 Picture profiles
 While idle, R + ZL + D-pad Up selects between HQ 854x480 (default) and
-Lite 512x288. A new title resets the choice. A session latches its profile
-through all splits. Native-sized input is copied without resampling. Other
+Lite 512x288. A fresh launch defaults to HQ. Active recording keeps its
+profile through all splits and supported title changes. Native-sized input is copied without resampling. Other
 sizes use bilinear interpolation at pixel centres. JPEG is 4:2:2, so there
 is no colour averaging between adjacent rows. A partial last MCU is padded
 in scratch memory by extending the final visible column. SOF and AVI headers
@@ -78,23 +117,26 @@ reserve, one second of worst case output, index, header and 128 KiB margin.
 An unavailable measurement stops the session. A large scheduling stall
 resets the timing and audio queue, so there can be gaps in the recording.
 
-Optional Windows host test: install Clang targeting x86_64-w64-windows-gnu,
-Python 3 and Pillow. Set CLANG to the compiler executable if necessary.
+Host tests
+Use Python 3 with Pillow, FFprobe and Linux cc or Windows x64 Clang
+targeting x86_64-w64-windows-gnu. CLANG can override the compiler path.
+Allow at least 2 GB in the temp directory. Run the following commands
+
+    python make_tone.py --check
     python tests/pixels.py
-    python tests/check.py --long --hour
     python extra_tests.py
-Simulated WUT, filesystem, timing and sample inputs, with the same JPEG,
-SD writer, PCM ring, AVI mux and control logic as the PPC build. This tests
-file formats and state transitions. Windows AVIFile
-opens each result and reads the first and last samples. Python checks every
-MJPEG frame and each index offset. The tests include a failed write, no SD
-space, unsupported frames, no-audio source, switching, 6000-frame bounds,
-and recovery of incomplete files. The Windows threaded test creates actual
-host threads with emulated platform calls. The long test feeds 1201.5 seconds
-at accelerated speed and decodes all frames. The hour test adds 3602
-seconds with a forced low SD stop. Allow 2 GB in the temp directory
-for the combined tests. Short split tests set PADREC_TEST_FRAMES=15 on
-the host only. No test emulates PPC or Aroma.
+    python tests/check.py --ffprobe --long --hour
+
+The C tests simulate WUT, filesystem, clocks and sample inputs. They run
+the JPEG encoder, SD writer, PCM ring, AVI mux and control logic. Windows
+also uses AVIFile. FFprobe verifies stream metadata. The long simulations
+decode the MJPEG frames and check PCM continuity and AVI index entries.
+tests/chaincheck.h covers the menu, games, Mii Maker, delayed DRC scans,
+held keys, timeouts, conflicts, failed writes and cancellation. The
+threaded test uses real host threads with emulated platform calls.
+tests/ppc.py exercises only the changed instruction paths of the linked
+release image in four address layouts. It stubs platform calls. No test
+runs the Wii U system software or verifies the hardware's timings.
 
 Reference interfaces and prior work
 https://www.w3.org/TR/css-color-4/#color-conversion-code
