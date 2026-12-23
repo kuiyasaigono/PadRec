@@ -4,6 +4,24 @@ Record the **Wii U GamePad screen and optional stereo audio** straight to your S
 
 [日本語](#日本語) · [Releases](https://github.com/kuiyasaigono/PadRec/releases) · [English guide](Source/README_EN.txt) · [日本語ガイド](Source/README_JA.txt)
 
+## GamePad recordings / 実機録画
+
+I used PadRec to capture the GamePad screen and stereo audio on my Wii U at **854 × 480, 10 fps**. I trimmed the first two clips and converted all three from AVI to MP4 for playback here.
+
+Wii U実機で、ゲームパッドの画面とステレオ音声をPadRecで録画しました（**854×480・10fps**）。最初の2本は一部をカットし、3本ともここで再生できるようにAVIからMP4に変換しました。
+
+### Wii U Menu / Wii Uメニュー
+
+https://github.com/user-attachments/assets/fc066614-ef01-40e7-ba7f-1e8ccf914d73
+
+### Splatoon – GamePad map / スプラトゥーンのマップ
+
+https://github.com/user-attachments/assets/dddd957e-d566-4c85-a446-3514e921ba72
+
+### Splatoon – Squid Jump / スプラトゥーンのイカジャンプ
+
+https://github.com/user-attachments/assets/3748e03d-8869-4a02-aa86-be2d218e5abe
+
 ## Why I made PadRec
 
 There were already ways to record the GamePad, but some tools I found only ran on Linux. Others took a lot of setup just to save a short clip. I made PadRec so I could press a few buttons on the GamePad and start recording right away.
