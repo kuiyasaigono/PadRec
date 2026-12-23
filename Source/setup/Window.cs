@@ -9,7 +9,7 @@ internal sealed class SetupWindow : Form {
     readonly TextBox preview=new TextBox();
     Installer.Plan plan;
     SetupWindow() {
-        Text="PadRec 0.11.0  |  Wii U SDカード設定";
+        Text="PadRec 0.12.0  |  Wii U SDカード設定";
         Font=new Font("Meiryo UI",10f);
         StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(690,495);
