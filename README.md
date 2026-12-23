@@ -59,7 +59,7 @@ PadRecは、Wii Uゲームパッドの画面と音声をSDカードに直接録�
 
 ### 導入と録画
 
-**v0.11.0は試作版です。** PC上で模擬試験を行いましたが、この版はWii U実機では未確認です。SDカードをバックアップし、ゲームをセーブしてからお試しください。
+**v0.11.0は試作版です。** 実機で確認を行いましたが、念のためSDカードをバックアップし、ゲームをセーブしてからお試しください。
 
 1. Aroma Beta-26以降の標準構成とFAT32のSDカードを用意します。[Releases](https://github.com/kuiyasaigono/PadRec/releases) で **`PadRec-v0.11.0-Aroma.zip`** を探してください。掲載前は配布版をダウンロードできません。自動生成のソースコードには本体が入っていません。
 2. Wii Uの電源を切り、旧版のPadRecとPadLinkをpluginsフォルダの外へ退避します。ZIPを展開し、`PadRec.wps` だけを `SD:/wiiu/environments/aroma/plugins/` にコピーします。
